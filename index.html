@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827"><title>StudentDesk | Student Records</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="loginScreen" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <div class="brand-mark">S</div><p class="eyebrow">STUDENT RECORD MANAGEMENT</p>
+      <h1>Welcome back</h1><p class="muted">Sign in to your private administrator workspace.</p>
+      <label>Email address<input id="email" type="email" required autocomplete="username"></label>
+      <label>Password<input id="password" type="password" required autocomplete="current-password"></label>
+      <button class="primary full" type="submit">Sign in</button><p id="loginError" class="error"></p>
+      <p class="tiny muted">Administrator access only. Accounts must be created by you in Supabase.</p>
+    </form>
+  </div>
+  <div id="appShell" class="shell hidden">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark small">S</div><div><b>StudentDesk</b><small>ADMIN CONSOLE</small></div></div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav id="nav">
+        <button class="nav-item active" data-view="dashboard">▦ <span>Dashboard</span></button>
+        <button class="nav-item" data-view="students">♙ <span>Students</span></button>
+        <button class="nav-item" data-view="guardians">♧ <span>Parents / Guardians</span></button>
+        <button class="nav-item" data-view="attendance">◷ <span>Attendance</span></button>
+        <button class="nav-item" data-view="exams">▤ <span>Examinations</span></button>
+        <button class="nav-item" data-view="fees">＄ <span>Fees & Payments</span></button>
+        <button class="nav-item" data-view="documents">▱ <span>Documents</span></button>
+        <button class="nav-item" data-view="reports">▥ <span>Reports</span></button>
+      </nav>
+      <div class="sidebar-bottom"><div class="secure-note"> <span class="dot"></span> Private administrator area</div><button id="signOut" class="nav-item signout">↪ <span>Sign out</span></button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><p class="eyebrow">SCHOOL MANAGEMENT</p><h2 id="pageTitle">Dashboard</h2></div><div class="top-actions"><span id="adminEmail" class="muted small-text"></span><div class="avatar">A</div></div></header>
+      <section id="content" class="content"></section>
+      <div id="toast" class="toast"></div>
+    </main>
+  </div>
+  <dialog id="recordDialog"><form id="recordForm" method="dialog"><div class="dialog-head"><div><p class="eyebrow">RECORD DETAILS</p><h3 id="dialogTitle">Add record</h3></div><button type="button" class="icon-btn" id="closeDialog">✕</button></div><div id="formFields" class="form-grid"></div><div class="dialog-actions"><button type="button" class="secondary" id="cancelDialog">Cancel</button><button class="primary" type="submit">Save record</button></div></form></dialog>
+</body></html>
