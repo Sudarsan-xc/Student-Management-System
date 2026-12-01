@@ -58,3 +58,7 @@ Your site will be available at `https://YOUR-GITHUB-USERNAME.github.io/student-r
 - Like any authenticated web app, Supabase may refresh a session token when needed while the page is open.
 
 These are implementation choices to minimize unnecessary resource use; actual RAM, CPU and battery consumption depends on the browser, device and network and has not been benchmarked on your phone yet.
+
+
+## Class-wise student register update
+The Students area now has Grade 6, Grade 7 and Grade 8 views, administrator-defined section names, bulk name entry (one name per line), and individual student detail editing. Student IDs are generated automatically for bulk entries. Run the updated `schema.sql` in Supabase SQL Editor once to create `grade_sections` and ensure authenticated table grants. Existing student records are not deleted.

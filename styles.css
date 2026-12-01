@@ -43,3 +43,5 @@
  .toast{left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));text-align:center}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+.class-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}.class-toolbar.second{padding-top:14px;border-top:1px solid var(--line)}.grade-tabs,.section-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.grade-tab,.section-tab{border:1px solid var(--line);background:#fff;color:#526078;border-radius:9px;padding:9px 14px;font-weight:700}.grade-tab.active,.section-tab.active{background:#eaf0ff;border-color:#aebeff;color:#3656d4}.section-tab{font-weight:600}.section-tab.all{border-style:dashed}@media(max-width:540px){.class-toolbar{align-items:stretch}.class-toolbar.second .toolbar{width:100%}.class-toolbar.second .toolbar button{flex:1}.grade-tabs,.section-tabs{overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px}.grade-tab,.section-tab{white-space:nowrap}}

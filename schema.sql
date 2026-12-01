@@ -71,3 +71,20 @@ with check (bucket_id='student-documents' and (storage.foldername(name))[1]=auth
 drop policy if exists "Admin deletes own student documents" on storage.objects;
 create policy "Admin deletes own student documents" on storage.objects for delete to authenticated
 using (bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text);
+
+
+-- Custom sections for Grades 6, 7 and 8. Section names are chosen by the administrator.
+create table if not exists public.grade_sections (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+ grade text not null check (grade in ('Grade 6','Grade 7','Grade 8')),
+ section_name text not null,
+ created_at timestamptz not null default now(),
+ unique(user_id, grade, section_name)
+);
+alter table public.grade_sections enable row level security;
+drop policy if exists "Admin manages own grade sections" on public.grade_sections;
+create policy "Admin manages own grade sections" on public.grade_sections for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on public.grade_sections to authenticated;
+-- Ensure authenticated users have table privileges; RLS still limits rows to their own user_id.
+grant select, insert, update, delete on public.students, public.guardians, public.attendance, public.exam_results, public.fee_payments, public.student_documents to authenticated;
