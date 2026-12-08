@@ -1,117 +1,41 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>StudentDesk | Exam Portal</title>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827"><title>StudentDesk | Student Records</title>
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="config.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
-  <div id="loginView" class="auth-wrap">
-    <form id="loginForm" class="auth-card">
-      <div class="brand-mark">QG</div>
-      <h1>Exam Question Generator</h1>
-      <p class="muted">Sign in with your StudentDesk administrator account.</p>
-      <label>Email<input id="email" type="email" autocomplete="username" required></label>
-      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
-      <button class="primary full" type="submit">Sign in</button>
-      <p id="loginMessage" class="message" role="status"></p>
+  <div id="loginScreen" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <div class="brand-mark">S</div><p class="eyebrow">STUDENT RECORD MANAGEMENT</p>
+      <h1>Welcome back</h1><p class="muted">Sign in to your private administrator workspace.</p>
+      <label>Email address<input id="email" type="email" required autocomplete="username"></label>
+      <label>Password<input id="password" type="password" required autocomplete="current-password"></label>
+      <button class="primary full" type="submit">Sign in</button><p id="loginError" class="error"></p>
+      <p class="tiny muted">Administrator access only. Accounts must be created by you in Supabase.</p>
     </form>
   </div>
-
-  <div id="appView" class="app-shell hidden">
+  <div id="appShell" class="shell hidden">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark small">QG</span><div><b>StudentDesk Exam Portal</b><small>Assessment workspace</small></div></div>
-      <nav>
-        <button class="nav-link active" data-view="dashboard">Overview</button>
-        <button class="nav-link" data-view="materials">Upload PDF</button>
-        <button class="nav-link" data-view="generate">Generate exam</button>
-        <button class="nav-link" data-view="history">Exam history</button>
+      <div class="brand"><div class="brand-mark small">S</div><div><b>StudentDesk</b><small>ADMIN CONSOLE</small></div></div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav id="nav">
+        <button class="nav-item active" data-view="dashboard">▦ <span>Dashboard</span></button>
+        <button class="nav-item" data-view="students">♙ <span>Students</span></button>
+        <button class="nav-item" data-view="examPortal">✎ <span>Exam Portal</span></button>
+        <button class="nav-item" data-view="reports">▥ <span>Reports</span></button>
       </nav>
-      <div class="side-bottom"><a href="../index.html" style="display:block;color:#aebbd0;text-decoration:none;padding:10px 0;font-size:12px">← Back to StudentDesk</a>
-        <span id="signedInEmail" class="muted small-text"></span>
-        <button id="logoutBtn" class="ghost full">Sign out</button>
-      </div>
+      <div class="sidebar-bottom"><div class="secure-note"> <span class="dot"></span> Private administrator area</div><button id="signOut" class="nav-item signout">↪ <span>Sign out</span></button></div>
     </aside>
-
     <main class="main">
-      <header class="topbar">
-        <div><p class="eyebrow">QUESTION BANK & EXAMINATION</p><h1 id="pageTitle">Overview</h1></div>
-        <div class="top-actions"><span class="status-dot"></span><span class="muted small-text">Cloud connected</span></div>
-      </header>
-
-      <section id="dashboardView" class="view">
-        <div class="welcome-card">
-          <div><p class="eyebrow light">YOUR EXAM WORKSPACE</p><h2>Prepare examinations in minutes.</h2><p>Upload your class-wise source PDFs once, then generate fresh papers whenever you need them.</p></div>
-          <div class="welcome-icon">✦</div>
-        </div>
-        <div class="class-grid">
-          <button class="class-card" data-class="6"><span>CLASS</span><strong>6</strong><small>Question bank</small></button>
-          <button class="class-card" data-class="7"><span>CLASS</span><strong>7</strong><small>Question bank</small></button>
-          <button class="class-card" data-class="8"><span>CLASS</span><strong>8</strong><small>Question bank</small></button>
-        </div>
-        <div class="panel">
-          <div class="panel-heading"><div><h3>Recent examination papers</h3><p class="muted">Your latest generated papers</p></div><button class="text-button" data-go="history">View all</button></div>
-          <div id="recentPapers" class="empty-state">No examination papers generated yet.</div>
-        </div>
-      </section>
-
-      <section id="materialsView" class="view hidden">
-        <div class="panel">
-          <div class="panel-heading"><div><h3>Upload source PDF</h3><p class="muted">Upload the complete question collection for each class, subject and chapter.</p></div></div>
-          <form id="uploadForm" class="form-grid">
-            <label>Class<select id="uploadClass" required><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option></select></label>
-            <label>Subject<input id="uploadSubject" placeholder="e.g. Science" required maxlength="80"></label>
-            <label>Chapter<input id="uploadChapter" placeholder="e.g. Chapter 1 - Our Environment" required maxlength="120"></label>
-            <label class="file-field">PDF file<input id="pdfFile" type="file" accept="application/pdf,.pdf" required><small>PDF only. Text-based PDFs work best; scanned PDFs may need OCR before upload.</small></label>
-            <div class="full-row"><button class="primary" type="submit">Upload and save PDF</button></div>
-          </form>
-          <div id="uploadProgress" class="message" role="status"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-heading"><div><h3>Uploaded materials</h3><p class="muted">Saved PDFs are kept in your question bank.</p></div><button id="refreshDocs" class="secondary">Refresh</button></div>
-          <div id="documentsList" class="empty-state">Loading materials...</div>
-        </div>
-      </section>
-
-      <section id="generateView" class="view hidden">
-        <div class="panel">
-          <div class="panel-heading"><div><h3>Build a question paper</h3><p class="muted">Choose the class, scope and exact number of questions.</p></div></div>
-          <form id="generateForm">
-            <div class="form-grid">
-              <label>Class<select id="genClass"><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option></select></label>
-              <label>Subject<select id="genSubject"><option value="">All subjects</option></select></label>
-              <label>Chapter scope<select id="genChapter"><option value="">All uploaded chapters</option></select></label>
-              <label>Difficulty<select id="difficulty"><option value="Mixed">Mixed</option><option value="Easy">Easy</option><option value="Medium">Medium</option><option value="Hard">Hard</option></select></label>
-              <label>Very short answer (1 mark)<input id="veryShortCount" type="number" min="0" max="100" value="6" required></label>
-              <label>Short answer (2 marks)<input id="shortCount" type="number" min="0" max="100" value="3" required></label>
-              <label>Long answer (4 marks)<input id="longCount" type="number" min="0" max="100" value="2" required></label>
-              <label>Paper title<input id="paperTitle" maxlength="120" placeholder="e.g. Monthly Assessment"></label>
-            </div>
-            <div class="marks-summary">
-              <div><span>Total questions</span><strong id="totalQuestions">11</strong></div>
-              <div><span>Total marks</span><strong id="totalMarks">20</strong></div>
-            </div>
-            <p class="hint">Questions are generated from the uploaded PDF text. The AI should create new questions, avoid duplicates and retain the intended marks category.</p>
-            <button id="generateBtn" class="primary" type="submit">Generate examination paper</button>
-          </form>
-          <div id="generateMessage" class="message" role="status"></div>
-        </div>
-        <div id="paperPreview" class="panel hidden"></div>
-      </section>
-
-      <section id="historyView" class="view hidden">
-        <div class="panel">
-          <div class="panel-heading"><div><h3>Examination history</h3><p class="muted">Open, print or download previously generated papers.</p></div><button id="refreshPapers" class="secondary">Refresh</button></div>
-          <div id="papersList" class="empty-state">Loading papers...</div>
-        </div>
-      </section>
+      <header class="topbar"><div><p class="eyebrow">SCHOOL & EXAM MANAGEMENT</p><h2 id="pageTitle">Dashboard</h2></div><div class="top-actions"><span id="adminEmail" class="muted small-text"></span><div class="avatar">A</div></div></header>
+      <section id="content" class="content"></section>
+      <div id="toast" class="toast"></div>
     </main>
   </div>
-  <div id="toast" class="toast" role="status"></div>
-</body>
-</html>
+  <dialog id="recordDialog"><form id="recordForm" method="dialog"><div class="dialog-head"><div><p class="eyebrow">RECORD DETAILS</p><h3 id="dialogTitle">Add record</h3></div><button type="button" class="icon-btn" id="closeDialog">✕</button></div><div id="formFields" class="form-grid"></div><div class="dialog-actions"><button type="button" class="secondary" id="cancelDialog">Cancel</button><button class="primary" type="submit">Save record</button></div></form></dialog>
+</body></html>

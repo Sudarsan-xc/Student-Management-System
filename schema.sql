@@ -1,90 +1,224 @@
--- StudentDesk database schema
--- Run this in Supabase SQL Editor for a NEW, separate project.
--- All records are private to the authenticated administrator account.
--- Disable public sign-ups in Supabase Authentication settings and create your admin user manually.
+-- STUDENTDESK DATABASE SCHEMA
+-- Run in the SQL Editor of the StudentDesk Supabase project ONLY.
+-- Creates/extends StudentDesk tables and the integrated Exam Portal tables.
+-- Does not reference or modify any other Supabase project or public.macros.
+
+create extension if not exists pgcrypto;
+
+-- Core school records
+create table if not exists public.grade_sections (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  grade text not null,
+  section_name text not null,
+  created_at timestamptz not null default now(),
+  unique(owner_id, grade, section_name)
+);
 
 create table if not exists public.students (
- id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- student_no text not null, full_name text not null, date_of_birth date, gender text,
- grade text not null, section text, admission_date date, address text, status text default 'Active',
- created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
- unique(user_id, student_no)
-);
-create table if not exists public.guardians (
- id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- student_id text not null, name text not null, relationship text, phone text, email text, address text,
- created_at timestamptz not null default now()
-);
-create table if not exists public.attendance (
- id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- student_id text not null, attendance_date date not null, status text not null, remarks text,
- created_at timestamptz not null default now()
-);
-create table if not exists public.exam_results (
- id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- student_id text not null, exam_name text not null, subject text not null, exam_date date,
- full_marks numeric(10,2), obtained_marks numeric(10,2) not null, grade text, remarks text,
- created_at timestamptz not null default now()
-);
-create table if not exists public.fee_payments (
- id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- student_id text not null, fee_type text not null, amount numeric(10,2) not null, paid_amount numeric(10,2) default 0,
- due_date date, payment_date date, payment_method text, status text default 'Pending', receipt_no text,
- created_at timestamptz not null default now()
-);
-create table if not exists public.student_documents (
- id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- student_id text not null, title text not null, document_type text, file_path text, notes text,
- created_at timestamptz not null default now()
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_no text,
+  full_name text not null,
+  date_of_birth date,
+  gender text,
+  grade text not null,
+  section text,
+  admission_date date,
+  address text,
+  status text default 'Active',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
--- Enable row-level security and owner-only access on every table.
+create table if not exists public.guardians (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_id uuid references public.students(id) on delete cascade,
+  name text not null,
+  relationship text,
+  phone text,
+  email text,
+  address text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_id uuid not null references public.students(id) on delete cascade,
+  attendance_date date not null,
+  status text not null check(status in ('Present','Absent','Late','Leave')),
+  remarks text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.exam_results (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_id uuid not null references public.students(id) on delete cascade,
+  exam_name text not null,
+  subject text not null,
+  exam_date date,
+  full_marks numeric(8,2),
+  obtained_marks numeric(8,2) not null,
+  grade text,
+  remarks text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.fee_payments (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_id uuid not null references public.students(id) on delete cascade,
+  fee_type text not null,
+  amount numeric(10,2) not null default 0,
+  paid_amount numeric(10,2) default 0,
+  due_date date,
+  payment_date date,
+  payment_method text,
+  status text default 'Pending',
+  receipt_no text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.student_documents (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_id uuid not null references public.students(id) on delete cascade,
+  title text not null,
+  document_type text,
+  file_path text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.homework_marks (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  student_id uuid not null references public.students(id) on delete cascade,
+  homework_date date not null default current_date,
+  subject text not null,
+  homework_title text not null,
+  full_marks numeric(8,2) not null check(full_marks >= 0),
+  obtained_marks numeric(8,2) not null check(obtained_marks >= 0 and obtained_marks <= full_marks),
+  remarks text,
+  created_at timestamptz not null default now()
+);
+
+-- Exam Portal: independent question banks for Classes 6, 7 and 8.
+create table if not exists public.exam_classes (
+  id bigint generated by default as identity primary key,
+  class_level smallint not null unique check(class_level in (6,7,8)),
+  created_at timestamptz not null default now()
+);
+insert into public.exam_classes(class_level) values (6),(7),(8) on conflict(class_level) do nothing;
+
+create table if not exists public.exam_subjects (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  class_level smallint not null check(class_level in (6,7,8)),
+  subject_name text not null,
+  created_at timestamptz not null default now(),
+  unique(owner_id,class_level,subject_name)
+);
+create table if not exists public.exam_chapters (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  class_level smallint not null check(class_level in (6,7,8)),
+  subject_name text not null,
+  chapter_name text not null,
+  created_at timestamptz not null default now(),
+  unique(owner_id,class_level,subject_name,chapter_name)
+);
+create table if not exists public.exam_documents (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  class_level smallint not null check(class_level in (6,7,8)),
+  subject_name text not null,
+  chapter_name text not null,
+  file_name text not null,
+  storage_path text not null,
+  page_count integer,
+  extracted_text text not null,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.exam_questions (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  document_id uuid references public.exam_documents(id) on delete cascade,
+  class_level smallint not null check(class_level in (6,7,8)),
+  subject_name text not null,
+  chapter_name text not null,
+  question_text text not null,
+  question_type text check(question_type in ('very_short','short','long')),
+  marks smallint check(marks in (1,2,4)),
+  answer_text text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.exam_papers (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  class_level smallint not null check(class_level in (6,7,8)),
+  subject_name text not null default 'All subjects',
+  chapter_name text not null default 'All selected chapters',
+  title text not null,
+  difficulty text not null default 'Mixed' check(difficulty in ('Easy','Medium','Hard','Mixed')),
+  very_short_count integer not null default 0,
+  short_count integer not null default 0,
+  long_count integer not null default 0,
+  total_marks integer not null default 0,
+  total_questions integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.exam_paper_questions (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  paper_id uuid not null references public.exam_papers(id) on delete cascade,
+  question_text text not null,
+  question_type text not null check(question_type in ('very_short','short','long')),
+  marks smallint not null check(marks in (1,2,4)),
+  answer_text text,
+  source_chapter text,
+  display_order integer not null default 1,
+  created_at timestamptz not null default now()
+);
+
+-- Add owner_id to older StudentDesk tables if they were created by an earlier version.
 do $$ declare t text; begin
- foreach t in array array['students','guardians','attendance','exam_results','fee_payments','student_documents'] loop
-  execute format('alter table public.%I enable row level security',t);
-  execute format('drop policy if exists "Admin manages own %I" on public.%I',t,t);
-  execute format('create policy "Admin manages own %I" on public.%I for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id)',t,t);
- end loop;
+  foreach t in array array['grade_sections','students','guardians','attendance','exam_results','fee_payments','student_documents','homework_marks','exam_subjects','exam_chapters','exam_documents','exam_questions','exam_papers','exam_paper_questions'] loop
+    execute format('alter table public.%I add column if not exists owner_id uuid default auth.uid() references auth.users(id) on delete cascade',t);
+  end loop;
 end $$;
 
-create index if not exists students_user_grade_idx on public.students(user_id, grade);
-create index if not exists attendance_user_date_idx on public.attendance(user_id, attendance_date);
-create index if not exists exam_results_user_student_idx on public.exam_results(user_id, student_id);
-create index if not exists fee_payments_user_student_idx on public.fee_payments(user_id, student_id);
+-- Owner-only access policies. Existing rows are retained; review any legacy rows before enabling RLS.
+do $$ declare t text; begin
+  foreach t in array array['grade_sections','students','guardians','attendance','exam_results','fee_payments','student_documents','homework_marks','exam_subjects','exam_chapters','exam_documents','exam_questions','exam_papers','exam_paper_questions'] loop
+    execute format('alter table public.%I enable row level security',t);
+    execute format('drop policy if exists %I on public.%I',t||'_owner_all',t);
+    execute format('create policy %I on public.%I for all to authenticated using (owner_id=auth.uid()) with check (owner_id=auth.uid())',t||'_owner_all',t);
+  end loop;
+end $$;
 
--- Private document bucket. Files are stored under the authenticated user's UUID folder.
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('student-documents','student-documents',false,10485760,
- array['application/pdf','image/jpeg','image/png','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
-on conflict (id) do update set public=false, file_size_limit=10485760;
+create index if not exists students_grade_section_idx on public.students(grade,section);
+create index if not exists homework_marks_student_date_idx on public.homework_marks(student_id,homework_date desc);
+create index if not exists exam_documents_class_idx on public.exam_documents(class_level,subject_name,chapter_name);
+create index if not exists exam_papers_created_idx on public.exam_papers(created_at desc);
+create index if not exists exam_paper_questions_paper_idx on public.exam_paper_questions(paper_id,display_order);
 
-drop policy if exists "Admin uploads own student documents" on storage.objects;
-create policy "Admin uploads own student documents" on storage.objects for insert to authenticated
-with check (bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text);
-drop policy if exists "Admin reads own student documents" on storage.objects;
-create policy "Admin reads own student documents" on storage.objects for select to authenticated
-using (bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text);
-drop policy if exists "Admin updates own student documents" on storage.objects;
-create policy "Admin updates own student documents" on storage.objects for update to authenticated
-using (bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text)
-with check (bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text);
-drop policy if exists "Admin deletes own student documents" on storage.objects;
-create policy "Admin deletes own student documents" on storage.objects for delete to authenticated
-using (bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text);
+-- Private PDF and student-document storage buckets.
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values ('exam-source-pdfs','exam-source-pdfs',false,26214400,array['application/pdf'])
+on conflict(id) do update set public=false,file_size_limit=26214400,allowed_mime_types=array['application/pdf'];
+insert into storage.buckets(id,name,public,file_size_limit)
+values ('student-documents','student-documents',false,10485760)
+on conflict(id) do update set public=false,file_size_limit=10485760;
 
-
--- Custom sections for Grades 6, 7 and 8. Section names are chosen by the administrator.
-create table if not exists public.grade_sections (
- id uuid primary key default gen_random_uuid(),
- user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
- grade text not null check (grade in ('Grade 6','Grade 7','Grade 8')),
- section_name text not null,
- created_at timestamptz not null default now(),
- unique(user_id, grade, section_name)
-);
-alter table public.grade_sections enable row level security;
-drop policy if exists "Admin manages own grade sections" on public.grade_sections;
-create policy "Admin manages own grade sections" on public.grade_sections for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
-grant select, insert, update, delete on public.grade_sections to authenticated;
--- Ensure authenticated users have table privileges; RLS still limits rows to their own user_id.
-grant select, insert, update, delete on public.students, public.guardians, public.attendance, public.exam_results, public.fee_payments, public.student_documents to authenticated;
+drop policy if exists exam_pdf_owner_select on storage.objects;
+create policy exam_pdf_owner_select on storage.objects for select to authenticated using(bucket_id='exam-source-pdfs' and (storage.foldername(name))[1]=auth.uid()::text);
+drop policy if exists exam_pdf_owner_insert on storage.objects;
+create policy exam_pdf_owner_insert on storage.objects for insert to authenticated with check(bucket_id='exam-source-pdfs' and (storage.foldername(name))[1]=auth.uid()::text);
+drop policy if exists exam_pdf_owner_delete on storage.objects;
+create policy exam_pdf_owner_delete on storage.objects for delete to authenticated using(bucket_id='exam-source-pdfs' and (storage.foldername(name))[1]=auth.uid()::text);
+drop policy if exists student_docs_owner_all on storage.objects;
+create policy student_docs_owner_all on storage.objects for all to authenticated using(bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text) with check(bucket_id='student-documents' and (storage.foldername(name))[1]=auth.uid()::text);
