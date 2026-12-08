@@ -1,1398 +1,247 @@
-const cfg = window.STUDENTDESK_CONFIG || {};
-let sb,
-  currentUser,
-  activeView = "dashboard",
-  editing = null;
-let selectedGrade = "Grade 6",
-  selectedSection = "",
-  studentRows = [];
+/* StudentDesk Exam Portal - uses the StudentDesk Supabase project configured in ../config.js. */
+(() => {
+  const cfg = window.EXAM_APP_CONFIG || {};
+  const $ = id => document.getElementById(id);
+  const supabaseLib = window.supabase;
+  let db, currentUser, docsCache = [], papersCache = [], currentPaper = null;
 
-const $ = (id) => document.getElementById(id);
-
-const modules = {
-  students: {
-    title: "Students",
-    table: "students",
-    fields: [
-      ["student_no", "Admission / Student ID", "text", true],
-      ["full_name", "Full name", "text", true],
-      ["date_of_birth", "Date of birth", "date"],
-      ["gender", "Gender", "select", false, ["Male", "Female", "Other"]],
-      [
-        "grade",
-        "Grade",
-        "select",
-        true,
-        Array.from({ length: 12 }, (_, i) => "Grade " + (i + 1)),
-      ],
-      ["section", "Section", "text"],
-      ["admission_date", "Admission date", "date"],
-      ["address", "Address", "textarea"],
-      [
-        "status",
-        "Status",
-        "select",
-        false,
-        ["Active", "Transferred", "Graduated", "Inactive"],
-      ],
-    ],
-    cols: ["student_no", "full_name", "grade", "section", "status"],
-  },
-
-  guardians: {
-    title: "Parents / Guardians",
-    table: "guardians",
-    fields: [
-      ["student_id", "Student record ID", "text", true],
-      ["name", "Parent / guardian name", "text", true],
-      ["relationship", "Relationship", "text"],
-      ["phone", "Phone number", "text"],
-      ["email", "Email", "email"],
-      ["address", "Address", "textarea"],
-    ],
-    cols: ["student_id", "name", "relationship", "phone", "email"],
-  },
-
-  attendance: {
-    title: "Attendance",
-    table: "attendance",
-    fields: [
-      ["student_id", "Student record ID", "text", true],
-      ["attendance_date", "Date", "date", true],
-      [
-        "status",
-        "Status",
-        "select",
-        true,
-        ["Present", "Absent", "Late", "Leave"],
-      ],
-      ["remarks", "Remarks", "textarea"],
-    ],
-    cols: ["student_id", "attendance_date", "status", "remarks"],
-  },
-
-  exams: {
-    title: "Examinations & Results",
-    table: "exam_results",
-    fields: [
-      ["student_id", "Student record ID", "text", true],
-      ["exam_name", "Examination", "text", true],
-      ["subject", "Subject", "text", true],
-      ["exam_date", "Exam date", "date"],
-      ["full_marks", "Full marks", "number"],
-      ["obtained_marks", "Obtained marks", "number", true],
-      ["grade", "Grade / letter", "text"],
-      ["remarks", "Remarks", "textarea"],
-    ],
-    cols: [
-      "student_id",
-      "exam_name",
-      "subject",
-      "obtained_marks",
-      "full_marks",
-      "grade",
-    ],
-  },
-
-  fees: {
-    title: "Fees & Payments",
-    table: "fee_payments",
-    fields: [
-      ["student_id", "Student record ID", "text", true],
-      ["fee_type", "Fee type", "text", true],
-      ["amount", "Amount", "number", true],
-      ["paid_amount", "Paid amount", "number"],
-      ["due_date", "Due date", "date"],
-      ["payment_date", "Payment date", "date"],
-      [
-        "payment_method",
-        "Payment method",
-        "select",
-        false,
-        ["Cash", "Bank transfer", "Mobile wallet", "Other"],
-      ],
-      [
-        "status",
-        "Status",
-        "select",
-        false,
-        ["Paid", "Partially paid", "Pending", "Waived"],
-      ],
-      ["receipt_no", "Receipt number", "text"],
-    ],
-    cols: [
-      "student_id",
-      "fee_type",
-      "amount",
-      "paid_amount",
-      "status",
-      "payment_date",
-    ],
-  },
-
-  documents: {
-    title: "Documents & Certificates",
-    table: "student_documents",
-    fields: [
-      ["student_id", "Student record ID", "text", true],
-      ["title", "Document title", "text", true],
-      [
-        "document_type",
-        "Document type",
-        "select",
-        false,
-        [
-          "Birth certificate",
-          "Transfer certificate",
-          "Marksheet",
-          "Photo",
-          "Other",
-        ],
-      ],
-      ["file", "Upload file", "file", true],
-      ["notes", "Notes", "textarea"],
-    ],
-    cols: ["student_id", "title", "document_type", "file_path", "created_at"],
-  },
-};
-
-function toast(msg) {
-  $("toast").textContent = msg;
-  $("toast").classList.add("show");
-  setTimeout(() => $("toast").classList.remove("show"), 2600);
-}
-
-function ready() {
-  return (
-    cfg.SUPABASE_URL?.startsWith("https://") &&
-    cfg.SUPABASE_ANON_KEY &&
-    !cfg.SUPABASE_ANON_KEY.startsWith("YOUR_")
-  );
-}
-
-async function init() {
-  if (!ready()) {
-    $("loginError").textContent =
-      "Add your Supabase URL and anon/publishable key in config.js, then reload.";
-    return;
-  }
-
-  sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-
-  const {
-    data: { session },
-  } = await sb.auth.getSession();
-
-  if (session) enter(session.user);
-
-  sb.auth.onAuthStateChange((_e, s) => (s ? enter(s.user) : showLogin()));
-}
-
-function showLogin() {
-  $("loginScreen").classList.remove("hidden");
-  $("appShell").classList.add("hidden");
-}
-
-function enter(user) {
-  currentUser = user;
-  $("loginScreen").classList.add("hidden");
-  $("appShell").classList.remove("hidden");
-  $("adminEmail").textContent = user.email;
-  renderView("dashboard");
-}
-
-$("loginForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  $("loginError").textContent = "";
-
-  const { error } = await sb.auth.signInWithPassword({
-    email: $("email").value,
-    password: $("password").value,
-  });
-
-  if (error) $("loginError").textContent = error.message;
-});
-
-$("signOut").onclick = () => sb.auth.signOut();
-
-$("nav").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-view]");
-  if (!b) return;
-
-  document
-    .querySelectorAll(".nav-item")
-    .forEach((x) => x.classList.remove("active"));
-
-  b.classList.add("active");
-  renderView(b.dataset.view);
-});
-
-function esc(v) {
-  return String(v ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      })[c],
-  );
-}
-
-async function count(table) {
-  const { count, error } = await sb
-    .from(table)
-    .select("*", { count: "exact", head: true });
-
-  return error ? "—" : count;
-}
-
-async function renderView(view) {
-  activeView = view;
-
-  const names = {
-    dashboard: "Dashboard",
-    reports: "Reports",
-    ...Object.fromEntries(
-      Object.entries(modules).map(([k, v]) => [k, v.title]),
-    ),
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const showMessage = (id, message, type="") => { const el=$(id); if(el){el.textContent=message;el.className="message "+type;} };
+  const toast = message => { const el=$("toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2600); };
+  const requireConfig = () => {
+    if (!supabaseLib?.createClient) throw new Error("Supabase library did not load. Refresh the page.");
+    if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_ANON_KEY.includes("PASTE_")) throw new Error("Add your existing Supabase anon/publishable key in config.js.");
+    if (!cfg.AI_WORKER_URL || cfg.AI_WORKER_URL.includes("PASTE_")) throw new Error("Add your deployed AI Worker URL in config.js before generating questions.");
+    db = supabaseLib.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
+  };
+  const setView = name => {
+    document.querySelectorAll(".view").forEach(v=>v.classList.add("hidden"));
+    $(name+"View")?.classList.remove("hidden");
+    document.querySelectorAll(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===name));
+    const titles={dashboard:"Overview",materials:"Upload PDF",generate:"Generate exam",history:"Exam history"};
+    $("pageTitle").textContent=titles[name]||"Overview";
+    if(name==="materials") loadDocuments();
+    if(name==="history") loadPapers();
+    if(name==="dashboard") loadRecent();
+    if(name==="generate") loadGeneratorOptions();
+  };
+  const ensureSignedIn = async () => {
+    const {data:{session},error}=await db.auth.getSession();
+    if(error) throw error;
+    if(session?.user){currentUser=session.user;showApp();}
+    else { $("loginView").classList.remove("hidden");$("appView").classList.add("hidden"); }
+  };
+  const showApp = () => {
+    $("loginView").classList.add("hidden");$("appView").classList.remove("hidden");
+    $("signedInEmail").textContent=currentUser?.email||"Signed in";
+    setView("dashboard");
   };
 
-  $("pageTitle").textContent = names[view] || "Dashboard";
+  async function extractPdfText(file) {
+    if(!window.pdfjsLib) throw new Error("PDF reader library did not load.");
+    pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    const buffer=await file.arrayBuffer();
+    const pdf=await pdfjsLib.getDocument({data:buffer}).promise;
+    let pages=[];
+    for(let n=1;n<=pdf.numPages;n++){
+      const page=await pdf.getPage(n);
+      const content=await page.getTextContent();
+      pages.push(content.items.map(x=>x.str).join(" "));
+    }
+    const text=pages.join("\n").replace(/[ \t]+/g," ").trim();
+    if(text.length<80) throw new Error("Very little selectable text was found. This may be a scanned PDF; please upload a text-based PDF or OCR it first.");
+    return {text,pageCount:pdf.numPages};
+  }
 
-  if (view === "dashboard") {
-    const [s, a, e, f] = await Promise.all(
-      ["students", "attendance", "exam_results", "fee_payments"].map(count),
-    );
+  async function uploadPdf(event) {
+    event.preventDefault();
+    const file=$("pdfFile").files[0];
+    if(!file) return;
+    if(file.type!=="application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {showMessage("uploadProgress","Please choose a PDF file.","error");return;}
+    if(file.size>25*1024*1024){showMessage("uploadProgress","PDF is larger than 25 MB. Please compress it first.","error");return;}
+    const cls=Number($("uploadClass").value), subject=$("uploadSubject").value.trim(), chapter=$("uploadChapter").value.trim();
+    const button=$("uploadForm").querySelector("button[type=submit]");
+    button.disabled=true;button.textContent="Reading and uploading...";
+    try{
+      showMessage("uploadProgress","Extracting PDF text in your browser...");
+      const {text,pageCount}=await extractPdfText(file);
+      const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+      const path=`${currentUser.id}/class-${cls}/${Date.now()}-${safeName}`;
+      const {error:storageError}=await db.storage.from("exam-source-pdfs").upload(path,file,{contentType:"application/pdf",upsert:false});
+      if(storageError) throw storageError;
+      const {data:doc,error:dbError}=await db.from("exam_documents").insert({
+        owner_id:currentUser.id,class_level:cls,subject_name:subject,chapter_name:chapter,
+        file_name:file.name,storage_path:path,page_count:pageCount,extracted_text:text
+      }).select().single();
+      if(dbError){await db.storage.from("exam-source-pdfs").remove([path]);throw dbError;}
+      showMessage("uploadProgress",`Uploaded successfully. ${pageCount} pages saved to Class ${cls} → ${subject} → ${chapter}.`,"success");
+      $("uploadForm").reset();await loadDocuments();await loadGeneratorOptions();toast("PDF added to your question bank.");
+    }catch(err){showMessage("uploadProgress",err.message||"Upload failed.","error");}
+    finally{button.disabled=false;button.textContent="Upload and save PDF";}
+  }
 
-    $("content").innerHTML = `
-   <div class="welcome">
-    <h3>Good day, Administrator</h3>
-    <p class="muted">Here is an overview of your student records.</p>
-   </div>
+  async function loadDocuments(){
+    const box=$("documentsList");box.textContent="Loading materials...";
+    const {data,error}=await db.from("exam_documents").select("id,class_level,subject_name,chapter_name,file_name,page_count,created_at").order("created_at",{ascending:false});
+    if(error){box.textContent=error.message;return;}
+    docsCache=data||[];
+    if(!docsCache.length){box.innerHTML='<div class="empty-state">No PDFs uploaded yet. Upload your first class question collection above.</div>';return;}
+    box.innerHTML=docsCache.map(d=>`<div class="doc-row"><div><div class="row-title">Class ${d.class_level} · ${escapeHtml(d.subject_name)} · ${escapeHtml(d.chapter_name)}</div><div class="row-sub">${escapeHtml(d.file_name)} · ${d.page_count||"?"} pages · ${new Date(d.created_at).toLocaleDateString()}</div></div><div class="row-actions"><button class="mini-btn" data-delete-doc="${d.id}">Delete</button></div></div>`).join("");
+    box.querySelectorAll("[data-delete-doc]").forEach(b=>b.addEventListener("click",()=>deleteDocument(b.dataset.deleteDoc)));
+  }
+  async function deleteDocument(id){
+    if(!confirm("Delete this PDF and its extracted source text?"))return;
+    const {data:doc,error:readErr}=await db.from("exam_documents").select("storage_path").eq("id",id).single();
+    if(readErr){toast(readErr.message);return;}
+    const {error}=await db.from("exam_documents").delete().eq("id",id);
+    if(error){toast(error.message);return;}
+    if(doc?.storage_path) await db.storage.from("exam-source-pdfs").remove([doc.storage_path]);
+    toast("PDF deleted.");loadDocuments();loadGeneratorOptions();
+  }
 
-   <div class="notice">
-    For privacy, create your administrator account directly in Supabase Authentication.
-    Public sign-ups should remain disabled.
-    Add the database SQL from <b>supabase/schema.sql</b> before using the modules.
-   </div>
+  async function loadGeneratorOptions(){
+    const cls=Number($("genClass").value);
+    const {data,error}=await db.from("exam_documents").select("class_level,subject_name,chapter_name").eq("class_level",cls);
+    if(error)return;
+    docsCache=(docsCache.filter(d=>d.class_level!==cls)).concat(data||[]);
+    const subjects=[...new Set((data||[]).map(x=>x.subject_name))].sort();
+    const subject=$("genSubject").value;
+    $("genSubject").innerHTML='<option value="">All subjects</option>'+subjects.map(s=>`<option>${escapeHtml(s)}</option>`).join("");
+    if(subjects.includes(subject))$("genSubject").value=subject;
+    updateChapterOptions();
+  }
+  function updateChapterOptions(){
+    const cls=Number($("genClass").value),subject=$("genSubject").value;
+    const rows=docsCache.filter(d=>d.class_level===cls&&(!subject||d.subject_name===subject));
+    $("genChapter").innerHTML='<option value="">All uploaded chapters</option>'+[...new Set(rows.map(d=>d.chapter_name))].sort().map(c=>`<option>${escapeHtml(c)}</option>`).join("");
+  }
+  function updateMarks(){
+    const v=Number($("veryShortCount").value)||0,s=Number($("shortCount").value)||0,l=Number($("longCount").value)||0;
+    $("totalQuestions").textContent=v+s+l;$("totalMarks").textContent=v+2*s+4*l;
+  }
 
-   <div class="stats">
-    ${[
-      ["Total students", s, "Registered student profiles"],
-      ["Attendance records", a, "Attendance entries"],
-      ["Exam records", e, "Marks and results"],
-      ["Fee records", f, "Payment entries"],
-    ]
-      .map(
-        (x) => `
-     <div class="stat">
-      <div class="label">${x[0]}</div>
-      <div class="value">${x[1]}</div>
-      <div class="hint">${x[2]}</div>
-     </div>
-    `,
-      )
-      .join("")}
-   </div>
-
-   <div class="panel">
-    <div class="panel-head"><h3>Manage your school records</h3></div>
-    <div class="quick-grid">
-     ${Object.entries(modules)
-       .map(
-         ([k, m]) => `
-      <button class="quick" data-quick="${k}">
-       <b>${m.title}</b>
-       <span>Open and manage ${m.title.toLowerCase()}</span>
-      </button>
-     `,
-       )
-       .join("")}
-    </div>
-   </div>
-  `;
-
-    $("content")
-      .querySelectorAll("[data-quick]")
-      .forEach((b) => {
-        b.onclick = () =>
-          document.querySelector(`[data-view="${b.dataset.quick}"]`).click();
+  async function generateExam(event){
+    event.preventDefault();
+    const cls=Number($("genClass").value),subject=$("genSubject").value,chapter=$("genChapter").value;
+    const counts={very_short:Number($("veryShortCount").value)||0,short:Number($("shortCount").value)||0,long:Number($("longCount").value)||0};
+    const total=counts.very_short+counts.short+counts.long;
+    if(total<1){showMessage("generateMessage","Enter at least one question.","error");return;}
+    if(total>60){showMessage("generateMessage","For reliability, generate no more than 60 questions per paper.","error");return;}
+    let query=db.from("exam_documents").select("id,class_level,subject_name,chapter_name,extracted_text").eq("class_level",cls);
+    if(subject)query=query.eq("subject_name",subject);
+    if(chapter)query=query.eq("chapter_name",chapter);
+    const {data:docs,error}=await query;
+    if(error){showMessage("generateMessage",error.message,"error");return;}
+    if(!docs?.length){showMessage("generateMessage","No source PDFs found for this selection. Upload a PDF first.","error");return;}
+    const sourceText=docs.map(d=>`SUBJECT: ${d.subject_name}\nCHAPTER: ${d.chapter_name}\n${d.extracted_text}`).join("\n\n--- SOURCE DOCUMENT ---\n\n");
+    if(sourceText.length>180000){showMessage("generateMessage","The selected source material is very large. Please select fewer chapters or split the PDF into smaller chapter files.","error");return;}
+    const button=$("generateBtn");button.disabled=true;button.textContent="Generating questions...";
+    showMessage("generateMessage","The AI is reading the selected source material and preparing the paper. Please wait.");
+    try{
+      const response=await fetch(cfg.AI_WORKER_URL.replace(/\/$/,"")+"/generate",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({class_level:cls,subject:subject||"All subjects",chapter:chapter||"All selected chapters",difficulty:$("difficulty").value,counts,source_text:sourceText})
       });
-
-    return;
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.error||`AI service returned ${response.status}`);
+      const questions=validateQuestions(payload.questions,counts);
+      const title=$("paperTitle").value.trim()||`Class ${cls} Examination`;
+      const totalMarks=counts.very_short+2*counts.short+4*counts.long;
+      const {data:paper,error:paperErr}=await db.from("exam_papers").insert({
+        owner_id:currentUser.id,class_level:cls,subject_name:subject||"All subjects",
+        chapter_name:chapter||"All selected chapters",title,difficulty:$("difficulty").value,
+        very_short_count:counts.very_short,short_count:counts.short,long_count:counts.long,
+        total_marks:totalMarks,total_questions:questions.length
+      }).select().single();
+      if(paperErr)throw paperErr;
+      const rows=questions.map((q,i)=>({owner_id:currentUser.id,paper_id:paper.id,question_text:q.question,question_type:q.type,marks:q.marks,answer_text:q.answer||null,display_order:i+1,source_chapter:q.chapter||chapter||null}));
+      const {error:qErr}=await db.from("exam_paper_questions").insert(rows);
+      if(qErr){await db.from("exam_papers").delete().eq("id",paper.id);throw qErr;}
+      currentPaper={...paper,questions};
+      renderPaper(currentPaper);
+      showMessage("generateMessage","Question paper generated and saved successfully.","success");
+      toast("Examination paper saved.");
+    }catch(err){showMessage("generateMessage",err.message||"Question generation failed.","error");}
+    finally{button.disabled=false;button.textContent="Generate examination paper";}
   }
-
-  if (view === "reports") {
-    await renderReports();
-    return;
-  }
-
-  if (!modules[view]) return;
-
-  if (view === "students") {
-    await renderStudents();
-    return;
-  }
-
-  await renderModule(view);
-}
-
-async function renderStudents() {
-  const { data: sections, error: sectionError } = await sb
-    .from("grade_sections")
-    .select("*")
-    .order("grade")
-    .order("section_name");
-
-  if (sectionError) {
-    $("content").innerHTML = `
-   <div class="panel">
-    <h3>Class setup needs one database update</h3>
-    <p>${esc(sectionError.message)}</p>
-    <p>Run the updated <b>supabase/schema.sql</b> in Supabase SQL Editor, then reload.</p>
-   </div>`;
-    return;
-  }
-
-  const grades = [6, 7, 8].map((n) => `Grade ${n}`);
-
-  if (!grades.includes(selectedGrade)) selectedGrade = "Grade 6";
-
-  const gradeSections = (sections || []).filter(
-    (s) => s.grade === selectedGrade,
-  );
-
-  if (!gradeSections.some((s) => s.section_name === selectedSection)) {
-    selectedSection = gradeSections[0]?.section_name || "";
-  }
-
-  const { data: rows, error } = await sb
-    .from("students")
-    .select("*")
-    .eq("grade", selectedGrade)
-    .order("full_name");
-
-  if (error) {
-    $("content").innerHTML = `<div class="panel">${esc(error.message)}</div>`;
-    return;
-  }
-
-  studentRows = rows || [];
-
-  const shown = studentRows.filter(
-    (s) => !selectedSection || s.section === selectedSection,
-  );
-
-  $("content").innerHTML = `
-  <div class="panel">
-   <div class="class-toolbar">
-    <div>
-     <h3>Class register</h3>
-     <p class="muted small-text">
-      Choose a grade, create your own sections, and manage each class separately.
-     </p>
-    </div>
-    <button class="secondary" id="addSection">+ Create section</button>
-   </div>
-
-   <div class="grade-tabs">
-    ${grades
-      .map(
-        (g) => `
-     <button class="grade-tab ${g === selectedGrade ? "active" : ""}" data-grade="${g}">
-      ${g}
-     </button>
-    `,
-      )
-      .join("")}
-   </div>
-
-   <div class="section-tabs">
-    ${gradeSections
-      .map(
-        (s) => `
-     <button class="section-tab ${s.section_name === selectedSection ? "active" : ""}"
-      data-section="${esc(s.section_name)}">
-      ${esc(s.section_name)}
-     </button>
-    `,
-      )
-      .join("")}
-
-    <button class="section-tab all ${!selectedSection ? "active" : ""}" data-section="">
-     All students
-    </button>
-   </div>
-
-   <div class="class-toolbar second">
-    <div>
-     <b>${esc(selectedGrade)}${selectedSection ? " · " + esc(selectedSection) : ""}</b>
-     <p class="muted small-text">${shown.length} students</p>
-    </div>
-
-    <div class="toolbar">
-     <input class="search" id="studentSearch" placeholder="Search names...">
-     <button class="secondary" id="bulkEntry">+ Add names</button>
-     <button class="primary" id="addStudent">+ Student details</button>
-    </div>
-   </div>
-
-   <div class="table-wrap">
-    <table>
-     <thead>
-      <tr>
-       <th>Student ID</th>
-       <th>Full name</th>
-       <th>Grade</th>
-       <th>Section</th>
-       <th>Status</th>
-       <th>Actions</th>
-      </tr>
-     </thead>
-     <tbody id="studentRows"></tbody>
-    </table>
-   </div>
-  </div>
-
-  <div class="panel">
-   <div class="class-toolbar">
-    <div>
-     <h3>Class marks</h3>
-     <p class="muted small-text">
-      Enter and update subject marks for students in this class using the examinations module.
-     </p>
-    </div>
-    <button class="primary" id="openMarks">Open marks management</button>
-   </div>
-  </div>
- `;
-
-  const paint = (q = "") => {
-    const list = shown.filter(
-      (s) =>
-        !q ||
-        s.full_name.toLowerCase().includes(q.toLowerCase()) ||
-        String(s.student_no || "")
-          .toLowerCase()
-          .includes(q.toLowerCase()),
-    );
-
-    $("studentRows").innerHTML = list.length
-      ? list
-          .map(
-            (s) => `
-     <tr>
-      <td>${esc(s.student_no)}</td>
-      <td>${esc(s.full_name)}</td>
-      <td>${esc(s.grade)}</td>
-      <td>${esc(s.section || "—")}</td>
-      <td>${esc(s.status || "Active")}</td>
-      <td>
-       <div class="actions">
-        <button class="table-btn" data-student-edit="${s.id}">Details</button>
-       </div>
-      </td>
-     </tr>
-    `,
-          )
-          .join("")
-      : `<tr><td class="empty" colspan="6">
-       No students in this section yet. Use Add names to enter a list.
-      </td></tr>`;
-
-    $("studentRows")
-      .querySelectorAll("[data-student-edit]")
-      .forEach((b) => {
-        b.onclick = () =>
-          openForm(
-            "students",
-            studentRows.find((s) => s.id === b.dataset.studentEdit),
-          );
-      });
-  };
-
-  paint();
-
-  $("studentSearch").oninput = (e) => paint(e.target.value);
-
-  $("content")
-    .querySelectorAll("[data-grade]")
-    .forEach((b) => {
-      b.onclick = () => {
-        selectedGrade = b.dataset.grade;
-        selectedSection = "";
-        renderStudents();
-      };
-    });
-
-  $("content")
-    .querySelectorAll("[data-section]")
-    .forEach((b) => {
-      b.onclick = () => {
-        selectedSection = b.dataset.section;
-        renderStudents();
-      };
-    });
-
-  $("addSection").onclick = async () => {
-    const name = prompt(`Enter a section name for ${selectedGrade}:`);
-    if (!name || !name.trim()) return;
-
-    const { error } = await sb.from("grade_sections").insert({
-      grade: selectedGrade,
-      section_name: name.trim(),
-    });
-
-    if (error) {
-      toast(error.message);
-      return;
+  function validateQuestions(input,counts){
+    if(!Array.isArray(input))throw new Error("AI response did not contain a valid questions list.");
+    const expected={very_short:counts.very_short,short:counts.short,long:counts.long};
+    const cleaned=input.map(q=>{
+      const type=String(q.type||"").toLowerCase().replace(/[\s-]/g,"_");
+      if(!["very_short","short","long"].includes(type))return null;
+      const marks={very_short:1,short:2,long:4}[type];
+      return {type,marks,question:String(q.question||"").trim(),answer:String(q.answer||"").trim(),chapter:String(q.chapter||"").trim()};
+    }).filter(q=>q&&q.question);
+    const result=[];
+    for(const type of ["very_short","short","long"]){
+      const group=cleaned.filter(q=>q.type===type);
+      if(group.length<expected[type])throw new Error(`AI returned ${group.length} ${type} questions; ${expected[type]} required. Try again.`);
+      result.push(...group.slice(0,expected[type]));
     }
-
-    selectedSection = name.trim();
-    toast("Section created");
-    renderStudents();
-  };
-
-  $("bulkEntry").onclick = () => openBulkEntry();
-
-  $("addStudent").onclick = () => {
-    openForm("students");
-
-    setTimeout(() => {
-      const f = $("formFields");
-      const g = f.querySelector('[name="grade"]');
-      if (g) g.value = selectedGrade;
-
-      const s = f.querySelector('[name="section"]');
-      if (s) s.value = selectedSection;
-    }, 0);
-  };
-
-  $("openMarks").onclick = () => renderClassMarks();
-}
-
-async function renderClassMarks() {
-  const { data: students, error } = await sb
-    .from("students")
-    .select("id,student_no,full_name,grade,section")
-    .eq("grade", selectedGrade)
-    .order("full_name");
-
-  if (error) {
-    toast(error.message);
-    return;
+    return result;
   }
 
-  const list = (students || []).filter(
-    (s) => !selectedSection || s.section === selectedSection,
-  );
-
-  $("pageTitle").textContent = `${selectedGrade} Marks`;
-
-  $("content").innerHTML = `
-  <div class="panel">
-   <div class="class-toolbar">
-    <div>
-     <h3>${esc(selectedGrade)}${selectedSection ? " · " + esc(selectedSection) : ""} — Marks entry</h3>
-     <p class="muted small-text">
-      Enter an examination and subject, then add marks for students in this class.
-     </p>
-    </div>
-    <button class="secondary" id="backClass">← Back to class</button>
-   </div>
-
-   <form id="classMarksForm">
-    <div class="form-grid">
-     <label>Examination
-      <input name="exam_name" required placeholder="First Term">
-     </label>
-     <label>Subject
-      <input name="subject" required placeholder="Mathematics">
-     </label>
-     <label>Exam date
-      <input name="exam_date" type="date">
-     </label>
-     <label>Full marks
-      <input name="full_marks" type="number" min="0" step="0.01" required>
-     </label>
-    </div>
-
-    <div class="table-wrap">
-     <table>
-      <thead>
-       <tr><th>Student</th><th>Student ID</th><th>Obtained marks</th></tr>
-      </thead>
-      <tbody>
-       ${list
-         .map(
-           (st) => `
-        <tr>
-         <td>${esc(st.full_name)}</td>
-         <td>${esc(st.student_no)}</td>
-         <td>
-          <input class="mark-input" type="number" min="0" step="0.01"
-           name="mark_${st.id}" placeholder="Marks" required>
-         </td>
-        </tr>
-       `,
-         )
-         .join("")}
-      </tbody>
-     </table>
-    </div>
-
-    <div class="dialog-actions">
-     <button class="primary" type="submit" ${list.length ? "" : "disabled"}>
-      Save marks for ${list.length} students
-     </button>
-    </div>
-   </form>
-  </div>
-
-  <div class="panel">
-   <h3>Previously entered marks</h3>
-   <div id="previousMarks" class="muted small-text">Loading...</div>
-  </div>
- `;
-
-  $("backClass").onclick = () => {
-    $("pageTitle").textContent = "Students";
-    renderStudents();
-  };
-
-  $("classMarksForm").onsubmit = async (e) => {
-    e.preventDefault();
-
-    const fd = new FormData(e.target);
-    const exam = fd.get("exam_name");
-    const subject = fd.get("subject");
-    const full = Number(fd.get("full_marks"));
-    const date = fd.get("exam_date") || null;
-
-    const payload = list.map((st) => ({
-      student_id: st.id,
-      exam_name: exam,
-      subject,
-      exam_date: date,
-      full_marks: full,
-      obtained_marks: Number(fd.get("mark_" + st.id)),
-    }));
-
-    if (payload.some((x) => x.obtained_marks > x.full_marks)) {
-      toast("Obtained marks cannot exceed full marks");
-      return;
-    }
-
-    const { error } = await sb.from("exam_results").insert(payload);
-
-    if (error) {
-      toast(error.message);
-      return;
-    }
-
-    toast("Class marks saved");
-    renderClassMarks();
-  };
-
-  const ids = list.map((x) => x.id);
-
-  if (!ids.length) {
-    $("previousMarks").textContent = "No students in this section yet.";
-    return;
+  function renderPaper(paper){
+    const questions=paper.questions||[];
+    const sections=[["very_short","Section A: Very Short Answer Questions"],["short","Section B: Short Answer Questions"],["long","Section C: Long Answer Questions"]];
+    let number=0;
+    const sectionHtml=sections.map(([type,title])=>{
+      const qs=questions.filter(q=>q.type===type);
+      if(!qs.length)return "";
+      const marks=qs[0].marks;
+      return `<div class="paper-section"><h3>${title} (${qs.length} × ${marks} = ${qs.length*marks} marks)</h3>${qs.map(q=>{number++;return `<div class="question"><span class="qnum">${number}.</span><span>${escapeHtml(q.question)}</span><span class="marks">[${q.marks}]</span></div>`;}).join("")}</div>`;
+    }).join("");
+    const box=$("paperPreview");box.classList.remove("hidden");
+    box.innerHTML=`<div class="panel-heading"><div><h3>Generated paper</h3><p class="muted">Saved in your examination history.</p></div><div class="row-actions"><button id="toggleAnswers" class="secondary">Show answer key</button><button id="downloadPaper" class="secondary">Download Word</button><button id="printPaper" class="primary">Print / PDF</button></div></div><div id="paperPrintable"><div class="paper-head"><h2>${escapeHtml(paper.title)}</h2><p>Class ${paper.class_level} · ${escapeHtml(paper.subject_name)} · ${escapeHtml(paper.chapter_name)}</p><p>Time: __________ &nbsp;&nbsp; Full Marks: ${paper.total_marks}</p></div><p><b>Instructions:</b> Answer all questions. Marks are indicated alongside each question.</p>${sectionHtml}<h3 style="text-align:right">Total: ${paper.total_marks} Marks</h3></div><div id="answerKey" class="hidden"><hr><h2>Teacher Answer Key</h2>${questions.map((q,i)=>`<p><b>${i+1}.</b> ${escapeHtml(q.answer||"Answer not provided.")}</p>`).join("")}</div>`;
+    $("printPaper").addEventListener("click",()=>window.print());
+    $("toggleAnswers").addEventListener("click",()=>{const key=$("answerKey");key.classList.toggle("hidden");$("toggleAnswers").textContent=key.classList.contains("hidden")?"Show answer key":"Hide answer key";});
+    $("downloadPaper").addEventListener("click",()=>downloadWord(paper));
+    box.scrollIntoView({behavior:"smooth",block:"start"});
+  }
+  function downloadWord(paper){
+    const questions=paper.questions||[];
+    const groups=[["very_short","Section A: Very Short Answer Questions"],["short","Section B: Short Answer Questions"],["long","Section C: Long Answer Questions"]];
+    let n=0,html=`<html><head><meta charset="utf-8"></head><body><h1 style="text-align:center">${escapeHtml(paper.title)}</h1><p>Class ${paper.class_level} | ${escapeHtml(paper.subject_name)} | ${escapeHtml(paper.chapter_name)}</p><p>Time: __________ | Full Marks: ${paper.total_marks}</p><p>Instructions: Answer all questions. Marks are indicated alongside each question.</p>`;
+    for(const [type,title] of groups){const qs=questions.filter(q=>q.type===type);if(!qs.length)continue;html+=`<h3>${title}</h3><ol start="${n+1}">`;for(const q of qs){n++;html+=`<li>${escapeHtml(q.question)} <b>[${q.marks}]</b></li>`;}html+="</ol>";}
+    html+="</body></html>";
+    const blob=new Blob(["\ufeff",html],{type:"application/msword"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`Class-${paper.class_level}-Question-Paper.doc`;a.click();URL.revokeObjectURL(url);
   }
 
-  const { data: marks, error: markErr } = await sb
-    .from("exam_results")
-    .select("*")
-    .in("student_id", ids)
-    .order("created_at", { ascending: false })
-    .limit(300);
-
-  $("previousMarks").innerHTML = markErr
-    ? esc(markErr.message)
-    : (marks || []).length
-      ? `
-    <div class="table-wrap">
-     <table>
-      <thead>
-       <tr>
-        <th>Student</th><th>Exam</th><th>Subject</th>
-        <th>Marks</th><th>Full marks</th>
-       </tr>
-      </thead>
-      <tbody>
-       ${marks
-         .map(
-           (m) => `
-        <tr>
-         <td>${esc(list.find((st) => st.id === m.student_id)?.full_name || "Student")}</td>
-         <td>${esc(m.exam_name)}</td>
-         <td>${esc(m.subject)}</td>
-         <td>${esc(m.obtained_marks)}</td>
-         <td>${esc(m.full_marks)}</td>
-        </tr>
-       `,
-         )
-         .join("")}
-      </tbody>
-     </table>
-    </div>
-   `
-      : "No marks entered for this class yet.";
-}
-
-function openBulkEntry() {
-  const existing = document.getElementById("bulkDialog");
-  if (existing) existing.remove();
-
-  const d = document.createElement("dialog");
-  d.id = "bulkDialog";
-
-  d.innerHTML = `
-  <form method="dialog" id="bulkForm">
-   <div class="dialog-head">
-    <div>
-     <p class="eyebrow">BULK STUDENT ENTRY</p>
-     <h3>Add names to ${esc(selectedGrade)}</h3>
-    </div>
-    <button type="button" class="icon-btn" id="bulkClose">✕</button>
-   </div>
-
-   <label>Student names
-    <textarea id="bulkNames" rows="10"
-     placeholder="Enter one student name per line" required></textarea>
-   </label>
-
-   <p class="muted small-text">
-    One student per line. Student IDs will be generated automatically.
-    You can complete personal details later.
-   </p>
-
-   <div class="dialog-actions">
-    <button type="button" class="secondary" id="bulkCancel">Cancel</button>
-    <button class="primary" type="submit">Add all students</button>
-   </div>
-  </form>
- `;
-
-  document.body.appendChild(d);
-  d.showModal();
-
-  const close = () => d.close();
-
-  d.querySelector("#bulkClose").onclick = d.querySelector(
-    "#bulkCancel",
-  ).onclick = close;
-
-  d.querySelector("#bulkForm").onsubmit = async (e) => {
-    e.preventDefault();
-
-    const names = d
-      .querySelector("#bulkNames")
-      .value.split(/\r?\n/)
-      .map((x) => x.trim())
-      .filter(Boolean);
-
-    if (!names.length) return;
-
-    const stamp = Date.now().toString(36).toUpperCase();
-
-    const payload = names.map((name, i) => ({
-      student_no: `SD-${stamp}-${i + 1}`,
-      full_name: name,
-      grade: selectedGrade,
-      section: selectedSection || null,
-      status: "Active",
-    }));
-
-    const { error } = await sb.from("students").insert(payload);
-
-    if (error) {
-      toast(error.message);
-      return;
-    }
-
-    d.close();
-    toast(`${names.length} students added`);
-    renderStudents();
-  };
-}
-
-async function renderModule(key) {
-  const m = modules[key];
-
-  $("content").innerHTML = `
-  <div class="panel">
-   <div class="panel-head">
-    <div>
-     <h3>${m.title}</h3>
-     <p class="muted small-text">Create, search, update and remove records.</p>
-    </div>
-
-    <div class="toolbar">
-     <input class="search" id="searchBox" placeholder="Search records...">
-     <button class="primary" id="addRecord">+ Add record</button>
-    </div>
-   </div>
-
-   <div class="table-wrap">
-    <table>
-     <thead>
-      <tr>
-       ${m.cols.map((c) => `<th>${c.replaceAll("_", " ")}</th>`).join("")}
-       <th>Actions</th>
-      </tr>
-     </thead>
-     <tbody id="rows">
-      <tr><td class="empty" colspan="${m.cols.length + 1}">Loading records...</td></tr>
-     </tbody>
-    </table>
-   </div>
-  </div>
- `;
-
-  $("addRecord").onclick = () => openForm(key);
-  $("searchBox").oninput = (e) => loadRows(key, e.target.value);
-
-  await loadRows(key);
-}
-
-async function loadRows(key, query = "") {
-  const m = modules[key];
-
-  const req = sb
-    .from(m.table)
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(500);
-
-  const { data, error } = await req;
-
-  if (error) {
-    $("rows").innerHTML = `
-   <tr><td colspan="${m.cols.length + 1}" class="empty">
-    ${esc(error.message)}<br>
-    Check that supabase/schema.sql has been run.
-   </td></tr>`;
-    return;
+  async function loadPapers(target="papersList"){
+    const box=$(target);if(!box)return;box.textContent="Loading papers...";
+    const {data,error}=await db.from("exam_papers").select("*").order("created_at",{ascending:false}).limit(100);
+    if(error){box.textContent=error.message;return;}
+    papersCache=data||[];
+    if(!papersCache.length){box.innerHTML='<div class="empty-state">No examination papers generated yet.</div>';return;}
+    box.innerHTML=papersCache.map(p=>`<div class="paper-row"><div><div class="row-title">${escapeHtml(p.title)} · Class ${p.class_level}</div><div class="row-sub">${escapeHtml(p.subject_name)} · ${p.total_questions} questions · ${p.total_marks} marks · ${new Date(p.created_at).toLocaleString()}</div></div><div class="row-actions"><button class="mini-btn" data-open-paper="${p.id}">Open</button></div></div>`).join("");
+    box.querySelectorAll("[data-open-paper]").forEach(b=>b.addEventListener("click",()=>openPaper(b.dataset.openPaper)));
   }
-
-  const filtered = (data || []).filter(
-    (r) =>
-      !query ||
-      Object.values(r).some((v) =>
-        String(v ?? "")
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
-  );
-
-  $("rows").innerHTML = filtered.length
-    ? filtered
-        .map(
-          (r) => `
-    <tr>
-     ${m.cols.map((c) => `<td>${esc(c === "file_path" ? r[c] || "" : r[c])}</td>`).join("")}
-     <td>
-      <div class="actions">
-       <button class="table-btn" data-edit="${r.id}">Edit</button>
-       <button class="table-btn delete" data-del="${r.id}">Delete</button>
-      </div>
-     </td>
-    </tr>
-   `,
-        )
-        .join("")
-    : `<tr><td class="empty" colspan="${m.cols.length + 1}">
-      No records found. Add your first record.
-     </td></tr>`;
-
-  $("rows")
-    .querySelectorAll("[data-edit]")
-    .forEach((b) => {
-      b.onclick = () =>
-        openForm(
-          key,
-          data.find((r) => String(r.id) === b.dataset.edit),
-        );
-    });
-
-  $("rows")
-    .querySelectorAll("[data-del]")
-    .forEach((b) => {
-      b.onclick = () => removeRecord(key, b.dataset.del);
-    });
-}
-
-function openForm(key, row = null) {
-  const m = modules[key];
-
-  editing = row?.id ?? null;
-
-  $("dialogTitle").textContent =
-    (row ? "Edit " : "Add ") + m.title.toLowerCase();
-
-  $("formFields").innerHTML = "";
-
-  m.fields.forEach(([name, label, type, required, opts]) => {
-    const wrap = document.createElement("label");
-
-    if (type === "textarea") {
-      wrap.innerHTML = `
-    ${label}
-    <textarea name="${name}" ${required ? "required" : ""}>${esc(row?.[name] || "")}</textarea>
-   `;
-    } else if (type === "select") {
-      wrap.innerHTML = `
-    ${label}
-    <select name="${name}" ${required ? "required" : ""}>
-     <option value="">Select...</option>
-     ${opts
-       .map(
-         (o) => `
-      <option ${row?.[name] === o ? "selected" : ""}>${esc(o)}</option>
-     `,
-       )
-       .join("")}
-    </select>
-   `;
-    } else if (type === "file") {
-      wrap.innerHTML = `
-    ${label}
-    <input name="${name}" type="file"
-     ${required && !row ? "required" : ""}
-     accept=".pdf,.jpg,.jpeg,.png,.doc,.docx">
-   `;
-
-      wrap.className = "wide";
-
-      if (row?.file_path) {
-        wrap.innerHTML += `
-     <small class="muted">Current file: ${esc(row.file_path)}</small>
-    `;
-      }
-    } else {
-      wrap.innerHTML = `
-    ${label}
-    <input name="${name}" type="${type}"
-     value="${esc(row?.[name] || "")}"
-     ${required && !row ? "required" : ""}
-     ${type === "number" ? 'step="0.01"' : ""}>
-   `;
-    }
-
-    $("formFields").appendChild(wrap);
+  async function openPaper(id){
+    const {data:paper,error}=await db.from("exam_papers").select("*").eq("id",id).single();
+    if(error){toast(error.message);return;}
+    const {data:qs,error:qErr}=await db.from("exam_paper_questions").select("*").eq("paper_id",id).order("display_order");
+    if(qErr){toast(qErr.message);return;}
+    currentPaper={...paper,questions:(qs||[]).map(q=>({type:q.question_type,marks:q.marks,question:q.question_text,answer:q.answer_text,chapter:q.source_chapter}))};
+    setView("generate");renderPaper(currentPaper);
+  }
+  async function loadRecent(){await loadPapers("recentPapers");}
+  function bind(){
+    $("loginForm").addEventListener("submit",async e=>{e.preventDefault();showMessage("loginMessage","Signing in...");try{const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;currentUser=data.user;showApp();}catch(err){showMessage("loginMessage",err.message,"error");}});
+    $("logoutBtn").addEventListener("click",async()=>{await db.auth.signOut();currentUser=null;$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");});
+    document.querySelectorAll(".nav-link").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+    document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.go)));
+    document.querySelectorAll(".class-card").forEach(b=>b.addEventListener("click",()=>{$("genClass").value=b.dataset.class;setView("generate");}));
+    $("uploadForm").addEventListener("submit",uploadPdf);
+    $("refreshDocs").addEventListener("click",loadDocuments);
+    $("genClass").addEventListener("change",loadGeneratorOptions);
+    $("genSubject").addEventListener("change",updateChapterOptions);
+    ["veryShortCount","shortCount","longCount"].forEach(id=>$(id).addEventListener("input",updateMarks));
+    $("generateForm").addEventListener("submit",generateExam);
+    $("refreshPapers").addEventListener("click",loadPapers);
+  }
+  document.addEventListener("DOMContentLoaded",async()=>{
+    try{requireConfig();bind();await ensureSignedIn();}
+    catch(err){$("loginView").classList.remove("hidden");showMessage("loginMessage",err.message,"error");}
   });
-
-  // REGULAR HOMEWORK MARKS
-  if (key === "students") {
-    const panel = document.createElement("div");
-
-    panel.className = "wide homework-panel";
-    panel.id = "homeworkPanel";
-
-    panel.innerHTML = row
-      ? `
-    <div class="homework-head">
-     <div>
-      <h3>Regular Homework Marks</h3>
-      <p class="muted small-text">
-       Record homework marks for this student throughout the school year.
-      </p>
-     </div>
-    </div>
-
-    <div class="homework-form">
-     <div class="form-grid">
-
-      <label>Date
-       <input id="hwDate" type="date"
-        value="${new Date().toISOString().slice(0, 10)}">
-      </label>
-
-      <label>Subject
-       <input id="hwSubject" placeholder="e.g. Mathematics" required>
-      </label>
-
-      <label>Homework / Topic
-       <input id="hwTitle" placeholder="e.g. Chapter 3 exercises" required>
-      </label>
-
-      <label>Total marks
-       <input id="hwFull" type="number" min="0"
-        step="0.01" value="10" required>
-      </label>
-
-      <label>Obtained marks
-       <input id="hwObtained" type="number" min="0"
-        step="0.01" required>
-      </label>
-
-      <label class="wide">Remarks
-       <textarea id="hwRemarks" rows="2"
-        placeholder="Optional remarks"></textarea>
-      </label>
-
-     </div>
-
-     <div class="dialog-actions">
-      <button type="button" class="secondary" id="hwReset">Clear</button>
-      <button type="button" class="primary" id="hwSave">
-       Save homework marks
-      </button>
-     </div>
-    </div>
-
-    <div id="homeworkHistory" class="homework-history muted small-text">
-     Loading homework history...
-    </div>
-   `
-      : `
-    <div class="notice">
-     <b>Regular Homework Marks</b><br>
-     Save this student's details first. Then open Details again
-     to add and track regular homework marks.
-    </div>
-   `;
-
-    $("formFields").appendChild(panel);
-  }
-
-  $("recordDialog").showModal();
-
-  if (key === "students" && row) {
-    setupHomework(row.id);
-  }
-}
-
-async function setupHomework(studentId) {
-  const panel = $("homeworkPanel");
-  if (!panel) return;
-
-  const reset = () => {
-    window.editingHomeworkId = null;
-
-    ["hwSubject", "hwTitle", "hwRemarks"].forEach((id) => {
-      $(id).value = "";
-    });
-
-    $("hwDate").value = new Date().toISOString().slice(0, 10);
-    $("hwFull").value = "10";
-    $("hwObtained").value = "";
-    $("hwSave").textContent = "Save homework marks";
-  };
-
-  $("hwReset").onclick = reset;
-
-  $("hwSave").onclick = async () => {
-    const full = Number($("hwFull").value);
-    const obtained = Number($("hwObtained").value);
-
-    if (
-      !$("hwSubject").value.trim() ||
-      !$("hwTitle").value.trim() ||
-      !$("hwDate").value ||
-      $("hwObtained").value === "" ||
-      $("hwFull").value === ""
-    ) {
-      toast("Complete the date, subject, homework and marks fields");
-      return;
-    }
-
-    if (full < 0 || obtained < 0 || obtained > full) {
-      toast("Obtained marks must be between 0 and total marks");
-      return;
-    }
-
-    const record = {
-      student_id: studentId,
-      homework_date: $("hwDate").value,
-      subject: $("hwSubject").value.trim(),
-      homework_title: $("hwTitle").value.trim(),
-      full_marks: full,
-      obtained_marks: obtained,
-      remarks: $("hwRemarks").value.trim() || null,
-    };
-
-    let result = window.editingHomeworkId
-      ? await sb
-          .from("homework_marks")
-          .update(record)
-          .eq("id", window.editingHomeworkId)
-      : await sb.from("homework_marks").insert(record);
-
-    if (result.error) {
-      toast(result.error.message);
-      return;
-    }
-
-    toast("Homework marks saved");
-    reset();
-    await loadHomework(studentId);
-  };
-
-  await loadHomework(studentId);
-}
-
-async function loadHomework(studentId) {
-  const box = $("homeworkHistory");
-  if (!box) return;
-
-  const { data, error } = await sb
-    .from("homework_marks")
-    .select("*")
-    .eq("student_id", studentId)
-    .order("homework_date", { ascending: false })
-    .limit(100);
-
-  if (error) {
-    box.innerHTML = `
-   ${esc(error.message)}
-   <p>Run the updated schema.sql in Supabase SQL Editor, then reopen this student.</p>
-  `;
-    return;
-  }
-
-  box.innerHTML = (data || []).length
-    ? `
-   <h4>Homework history (${data.length})</h4>
-   <div class="table-wrap">
-    <table>
-     <thead>
-      <tr>
-       <th>Date</th>
-       <th>Subject</th>
-       <th>Homework</th>
-       <th>Marks</th>
-       <th>Remarks</th>
-       <th>Actions</th>
-      </tr>
-     </thead>
-
-     <tbody>
-      ${data
-        .map(
-          (h) => `
-       <tr>
-        <td>${esc(h.homework_date)}</td>
-        <td>${esc(h.subject)}</td>
-        <td>${esc(h.homework_title)}</td>
-        <td>${esc(h.obtained_marks)} / ${esc(h.full_marks)}</td>
-        <td>${esc(h.remarks || "—")}</td>
-        <td>
-         <button type="button" class="table-btn" data-hw-edit="${h.id}">
-          Edit
-         </button>
-         <button type="button" class="table-btn delete" data-hw-delete="${h.id}">
-          Delete
-         </button>
-        </td>
-       </tr>
-      `,
-        )
-        .join("")}
-     </tbody>
-    </table>
-   </div>
-  `
-    : "<p>No homework marks recorded yet.</p>";
-
-  box.querySelectorAll("[data-hw-edit]").forEach((b) => {
-    b.onclick = () => {
-      const h = data.find((x) => x.id === b.dataset.hwEdit);
-
-      window.editingHomeworkId = h.id;
-
-      $("hwDate").value = h.homework_date;
-      $("hwSubject").value = h.subject;
-      $("hwTitle").value = h.homework_title;
-      $("hwFull").value = h.full_marks;
-      $("hwObtained").value = h.obtained_marks;
-      $("hwRemarks").value = h.remarks || "";
-
-      $("hwSave").textContent = "Update homework marks";
-      $("hwDate").scrollIntoView({ block: "nearest" });
-    };
-  });
-
-  box.querySelectorAll("[data-hw-delete]").forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm("Delete this homework mark?")) return;
-
-      const { error } = await sb
-        .from("homework_marks")
-        .delete()
-        .eq("id", b.dataset.hwDelete);
-
-      if (error) {
-        toast(error.message);
-      } else {
-        toast("Homework mark deleted");
-        loadHomework(studentId);
-      }
-    };
-  });
-}
-
-async function removeRecord(key, id) {
-  if (!confirm("Delete this record? This cannot be undone.")) return;
-
-  const { error } = await sb.from(modules[key].table).delete().eq("id", id);
-
-  if (error) {
-    toast(error.message);
-  } else {
-    toast("Record deleted");
-    loadRows(key);
-  }
-}
-
-$("closeDialog").onclick = $("cancelDialog").onclick = () =>
-  $("recordDialog").close();
-
-$("recordForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-
-  const key = activeView;
-  const m = modules[key];
-  const fd = new FormData(e.target);
-  const record = {};
-
-  for (const f of m.fields) {
-    const [name, , type] = f;
-
-    if (type === "file") continue;
-
-    const val = fd.get(name);
-    record[name] = val === "" ? null : val;
-  }
-
-  if (key === "documents") {
-    const file = fd.get("file");
-
-    if (file && file.size) {
-      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const path = `${currentUser.id}/${Date.now()}_${safe}`;
-
-      const { error: upErr } = await sb.storage
-        .from("student-documents")
-        .upload(path, file, { upsert: false });
-
-      if (upErr) {
-        toast(upErr.message);
-        return;
-      }
-
-      record.file_path = path;
-    }
-  }
-
-  let result;
-
-  if (editing) {
-    result = await sb.from(m.table).update(record).eq("id", editing);
-  } else {
-    result = await sb.from(m.table).insert(record);
-  }
-
-  if (result.error) {
-    toast(result.error.message);
-    return;
-  }
-
-  $("recordDialog").close();
-  toast("Record saved successfully");
-
-  if (key === "students") {
-    renderStudents();
-  } else {
-    renderModule(key);
-  }
-});
-
-async function renderReports() {
-  const [students, attendance, exams, fees] = await Promise.all([
-    "students",
-    "attendance",
-    "exam_results",
-    "fee_payments".map((t) => sb.from(t).select("*").limit(1000)),
-  ]);
-
-  if ([students, attendance, exams, fees].some((x) => x.error)) {
-    $("content").innerHTML = `
-   <div class="panel">
-    Unable to load reports. Check database setup and permissions.
-   </div>
-  `;
-    return;
-  }
-
-  const byGrade = {};
-
-  (students.data || []).forEach((s) => {
-    byGrade[s.grade] = (byGrade[s.grade] || 0) + 1;
-  });
-
-  $("content").innerHTML = `
-  <div class="panel">
-   <div class="panel-head">
-    <h3>Student distribution by grade</h3>
-    <button class="secondary" id="exportStudents">Export student CSV</button>
-   </div>
-
-   <div class="table-wrap">
-    <table>
-     <thead>
-      <tr><th>Grade</th><th>Students</th></tr>
-     </thead>
-     <tbody>
-      ${Array.from(
-        { length: 12 },
-        (_, i) => `
-       <tr>
-        <td>Grade ${i + 1}</td>
-        <td>${byGrade["Grade " + (i + 1)] || 0}</td>
-       </tr>
-      `,
-      ).join("")}
-     </tbody>
-    </table>
-   </div>
-  </div>
-
-  <div class="panel">
-   <h3>Record totals</h3>
-   <p class="muted">
-    Attendance: ${(attendance.data || []).length} ·
-    Examination results: ${(exams.data || []).length} ·
-    Fee entries: ${(fees.data || []).length}
-   </p>
-  </div>
- `;
-
-  $("exportStudents").onclick = () => {
-    const rows = students.data || [];
-    const cols = modules.students.cols;
-
-    const csv = [
-      cols.join(","),
-      ...rows.map((r) =>
-        cols
-          .map((c) => '"' + String(r[c] ?? "").replaceAll('"', '""') + '"')
-          .join(","),
-      ),
-    ].join("\n");
-
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = "students.csv";
-    a.click();
-
-    URL.revokeObjectURL(a.href);
-  };
-}
-
-init();
+})();

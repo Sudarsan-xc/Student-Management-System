@@ -1,6 +1,12 @@
-// Paste your Supabase Project URL and anon/publishable key here.
-// Never put a service_role/secret key in this file or in GitHub.
+// Configure ONLY your StudentDesk Supabase project here.
+// Do not paste a service_role/secret key. Use the project's anon/publishable key.
 window.STUDENTDESK_CONFIG = {
-  SUPABASE_URL: "https://mikthhttqonivskojdrn.supabase.co",
-  SUPABASE_ANON_KEY: "sb_publishable_6hK8W7uTn6chQy-GV71ZhQ_u17asD5X",
+  SUPABASE_URL: "PASTE_YOUR_STUDENTDESK_SUPABASE_PROJECT_URL_HERE",
+  SUPABASE_ANON_KEY: "PASTE_YOUR_STUDENTDESK_ANON_OR_PUBLISHABLE_KEY_HERE",
+  AI_WORKER_URL: "PASTE_YOUR_CLOUDFLARE_WORKER_URL_HERE"
+};
+window.EXAM_APP_CONFIG = {
+  SUPABASE_URL: window.STUDENTDESK_CONFIG.SUPABASE_URL,
+  SUPABASE_ANON_KEY: window.STUDENTDESK_CONFIG.SUPABASE_ANON_KEY,
+  AI_WORKER_URL: window.STUDENTDESK_CONFIG.AI_WORKER_URL
 };
