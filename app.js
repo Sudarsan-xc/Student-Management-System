@@ -16,11 +16,34 @@ function ready(){return cfg.SUPABASE_URL?.startsWith("https://") && cfg.SUPABASE
 async function init(){
  if(!ready()){ $("loginError").textContent="Add your Supabase URL and anon/publishable key in config.js, then reload."; return; }
  sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
- const {data:{session}}=await sb.auth.getSession(); if(session) enter(session.user);
- sb.auth.onAuthStateChange((_e,s)=>s?enter(s.user):showLogin());
+ try {
+  const {data:{session},error}=await sb.auth.getSession();
+  if(error) throw error;
+  if(session?.user) enter(session.user);
+ } catch(error) {
+  $("loginError").textContent=error.message||"Unable to check your sign-in session.";
+ }
+ // Supabase also emits INITIAL_SESSION and TOKEN_REFRESHED events. Do not
+ // reset the current page to Dashboard for those events while the user is
+ // working inside the Exam Portal.
+ sb.auth.onAuthStateChange((event,session)=>{
+  if(event==="SIGNED_OUT" || !session?.user){showLogin();return;}
+  const sameUser=currentUser?.id===session.user.id;
+  const appIsHidden=$("appShell").classList.contains("hidden");
+  if(!sameUser || appIsHidden) enter(session.user);
+ });
 }
-function showLogin(){$("loginScreen").classList.remove("hidden");$("appShell").classList.add("hidden")}
-function enter(user){currentUser=user;$("loginScreen").classList.add("hidden");$("appShell").classList.remove("hidden");$("adminEmail").textContent=user.email;renderView("dashboard")}
+function showLogin(){currentUser=null;$("loginScreen").classList.remove("hidden");$("appShell").classList.add("hidden")}
+function enter(user){
+ const isNewUser=!currentUser || currentUser.id!==user.id;
+ const appIsHidden=$("appShell").classList.contains("hidden");
+ currentUser=user;
+ $("loginScreen").classList.add("hidden");
+ $("appShell").classList.remove("hidden");
+ $("adminEmail").textContent=user.email;
+ // Render Dashboard only on the first entry or when switching accounts.
+ if(isNewUser || appIsHidden) renderView("dashboard");
+}
 $("loginForm").addEventListener("submit",async e=>{e.preventDefault();$("loginError").textContent="";const {error}=await sb.auth.signInWithPassword({email:$("email").value,password:$("password").value});if(error)$("loginError").textContent=error.message});
 $("signOut").onclick=()=>sb.auth.signOut();
 $("nav").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(!b)return;document.querySelectorAll(".nav-item").forEach(x=>x.classList.remove("active"));b.classList.add("active");renderView(b.dataset.view)});

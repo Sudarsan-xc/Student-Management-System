@@ -27,9 +27,9 @@
 
   async function extractPdfText(file) {
     if(!window.pdfjsLib) throw new Error("PDF reader library did not load.");
-    pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     const buffer=await file.arrayBuffer();
-    const pdf=await pdfjsLib.getDocument({data:buffer}).promise;
+    const pdf=await window.pdfjsLib.getDocument({data:buffer}).promise;
     let pages=[];
     for(let n=1;n<=pdf.numPages;n++){
       const page=await pdf.getPage(n);
@@ -43,6 +43,7 @@
 
   async function uploadPdf(event) {
     event.preventDefault();
+    if(!db || !currentUser){showMessage("uploadProgress","Your StudentDesk session is not ready. Please return to Dashboard and open Exam Portal again, or sign in again.","error");return;}
     const file=$("pdfFile").files[0];
     if(!file) return;
     if(file.type!=="application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {showMessage("uploadProgress","Please choose a PDF file.","error");return;}
@@ -110,6 +111,7 @@
 
   async function generateExam(event){
     event.preventDefault();
+    if(!db || !currentUser){showMessage("generateMessage","Your StudentDesk session is not ready. Please sign in again.","error");return;}
     const cls=Number($("genClass").value),subject=$("genSubject").value,chapter=$("genChapter").value;
     const counts={very_short:Number($("veryShortCount").value)||0,short:Number($("shortCount").value)||0,long:Number($("longCount").value)||0};
     const total=counts.very_short+counts.short+counts.long;
